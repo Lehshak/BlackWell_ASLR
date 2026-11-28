@@ -1,0 +1,17 @@
+object,habs,changed_bits
+GPU local stack,19,"[26, 44]"
+GPU global stack,20,"[25, 44]"
+GPU .text,20,"[25, 44]"
+GPU system constant mem,20,"[25, 44]"
+GPU heap,0,None
+GPU user-declared constant,20,"[25, 44]"
+GPU func & string table,20,"[25, 44]"
+GPU GPU library,20,"[25, 44]"
+CPU env variables,22,"[12, 33]"
+CPU stack,30,"[4, 33]"
+CPU global variables,34,"[12, 45]"
+CPU shared memory,33,"[12, 44]"
+CPU heap (16B size),41,"4, [6, 45]"
+CPU CUDA library,34,"[12, 45]"
+CPU glibc (system),24,"[21, 44]"
+CPU .text (main),34,"[12, 45]"

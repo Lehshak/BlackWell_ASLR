@@ -1,0 +1,5 @@
+# Part A + analysis (any machine, incl. the Mac)
+pandas
+matplotlib
+# Part B vLLM probe (GPU PC only; install separately: pip install vllm)
+# vllm
