@@ -1,0 +1,3 @@
+# Keep Linux line endings so scripts run in WSL/Linux even when cloned on Windows.
+* text=auto eol=lf
+*.cu text eol=lf
