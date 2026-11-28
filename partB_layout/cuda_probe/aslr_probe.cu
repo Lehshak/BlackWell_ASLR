@@ -25,7 +25,7 @@ __global__ void probe_kernel(u64* out) {
   if (threadIdx.x == 0) {
     int (*fp)(int) = dev_func;
     void* h = malloc(16);                 // device-side heap
-    out[0] = (u64)fp;                     // GPU .text
+    out[0] = (u64)fp;                     // code offset only, not printed
     out[1] = (u64)(uintptr_t)&local[0];   // GPU local stack
     out[2] = (u64)(uintptr_t)h;           // GPU heap
     free(h);
@@ -56,11 +56,11 @@ int main() {
 
   cudaDeviceProp p; CK(cudaGetDeviceProperties(&p, 0));
   printf("{\"gpu\": \"%s\", \"cc\": \"%d.%d\", \"addrs\": {\n", p.name, p.major, p.minor);
-  // First entry = anchor for Hcorr in entropy.py.
-  printf("\"GPU .text\": %llu,\n", g[0]);
+  // First entry = anchor for Hcorr in entropy.py. GPU .text is not printed: a device
+  // function pointer is an offset inside the code segment (e.g. 496), not its address.
+  printf("\"GPU user-declared constant\": %llu,\n", (u64)(uintptr_t)uconst);
   printf("\"GPU local stack\": %llu,\n", g[1]);
   printf("\"GPU heap\": %llu,\n", g[2]);
-  printf("\"GPU user-declared constant\": %llu,\n", (u64)(uintptr_t)uconst);
   printf("\"GPU cudaMalloc 256B\": %llu,\n", (u64)(uintptr_t)d_256B);   // not in paper
   printf("\"GPU cudaMalloc 2MB\": %llu,\n", (u64)(uintptr_t)d_2MB);     // not in paper
   printf("\"GPU cudaMalloc 1GB\": %llu,\n", (u64)(uintptr_t)d_1GB);     // not in paper

@@ -33,6 +33,9 @@ Metrics and tables follow "Demystifying and Exploiting ASLR on NVIDIA GPUs" (S&P
 - `settings.txt` in each results folder = our row for the paper's Table 1 (GPU / OS / CUDA / driver).
 - GPU global stack, system constant mem, func & string table and GPU library are not measured:
   the paper needed GPU memory dumps for those. The paper shows they share .text's offset (Hcorr = 0).
+- GPU .text is not measured either: a device function pointer is an offset inside the code
+  segment (prints e.g. 496), not an address. The leaked pointer for Hcorr is GPU constant
+  memory, which the paper found moves with .text (20 bits, [25, 44]).
 - Optional: rerun `run_cuda_probe.sh` on a lab RTX 4080 (Ada) for our own previous-gen point.
 
 ## Part C — case study

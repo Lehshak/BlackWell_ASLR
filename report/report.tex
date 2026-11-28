@@ -114,8 +114,8 @@ first guessed from the advisory's CWE, then every row is checked by hand.
 I wrote two probes and ran each one many times, as a fresh process each time:
 \begin{itemize}
 \item \textbf{Plain CUDA probe.} A small CUDA program that prints the address of
-each memory object measured in~\cite{zhu2026}: GPU \texttt{.text}, local
-stack, heap and user constant memory, plus CPU-side objects. I also add
+each memory object measured in~\cite{zhu2026} that a normal program can see:
+GPU local stack, heap and user constant memory, plus CPU-side objects. I also add
 \texttt{cudaMalloc} buffers, which~\cite{zhu2026} did not measure but which
 are exactly what PyTorch and vLLM use. I ran it \TODO{1000} times with CPU
 ASLR on and \TODO{1000} times with it off.
@@ -124,8 +124,10 @@ ASLR on and \TODO{1000} times with it off.
 and the logits tensor. I ran it \TODO{30} times.
 \end{itemize}
 For each object I compute $H_{abs}$, the range of bits that changed, and
-$H_{corr}$ against one ``leaked'' pointer (GPU \texttt{.text} for the CUDA
-probe, the first weight tensor for vLLM).
+$H_{corr}$ against one ``leaked'' pointer (GPU constant memory for the CUDA
+probe, the first weight tensor for vLLM). I could not use GPU \texttt{.text}:
+on NVIDIA GPUs a device function pointer is only an offset inside the code
+segment (for example 496), not its real address.
 
 \textbf{Setup.} RTX 5070 (Blackwell), Windows 11 with WSL2 running
 \TODO{Ubuntu 24.04}, NVIDIA driver \TODO{version}, CUDA \TODO{12.8},
@@ -173,7 +175,7 @@ figures/cves\_by\_class.png.}
 \begin{table}[t]
 \centering
 \caption{Absolute entropy ($H_{abs}$), changed bits and correlation entropy
-($H_{corr}$, vs.\ GPU \texttt{.text}) on the RTX 5070, next to the Ada
+($H_{corr}$, vs.\ GPU constant memory) on the RTX 5070, next to the Ada
 results of~\cite{zhu2026}. Format follows their Table 3.}
 \label{tab:entropy}
 \resizebox{\columnwidth}{!}{
@@ -182,10 +184,9 @@ results of~\cite{zhu2026}. Format follows their Table 3.}
 & Memory object & $H_{abs}$ & Changed bits & $H_{corr}$ & Ada~\cite{zhu2026} \\
 \midrule
 \multirow{4}{*}{GPU}
-& .text & \TODO{} & \TODO{} & 0 & 20 [25,44] \\
 & local stack & \TODO{} & \TODO{} & \TODO{} & 19 [26,44] \\
 & heap & \TODO{} & \TODO{} & \TODO{} & 0 None \\
-& user-declared constant & \TODO{} & \TODO{} & \TODO{} & 20 [25,44] \\
+& user-declared constant & \TODO{} & \TODO{} & 0 & 20 [25,44] \\
 & cudaMalloc (new) & \TODO{} & \TODO{} & \TODO{} & -- \\
 \midrule
 \multirow{4}{*}{CPU}
@@ -201,7 +202,7 @@ results of~\cite{zhu2026}. Format follows their Table 3.}
 \TODO{Fill in, e.g.: Like Ada, most Blackwell GPU objects have N bits of
 entropy in bits [a, b], and the GPU heap is / is not randomized.}
 \texttt{cudaMalloc} buffers have $H_{corr}=$\TODO{} relative to
-\texttt{.text}, so \TODO{they move together / independently}.
+constant memory, so \TODO{they move together / independently}.
 
 \begin{table}[t]
 \centering
@@ -241,10 +242,10 @@ predictable target.
 \section{Limitations}
 I only measured one GPU, under WSL2 instead of native Linux. I ran
 \TODO{1000} launches, fewer than the 100,000 in~\cite{zhu2026}, which is enough
-to see which bits change but not to study the exact distribution. Four GPU
-regions in~\cite{zhu2026} (global stack, system constant memory, function
-table, GPU library) need GPU memory dumps to find, so I did not measure them.
-Their paper shows they move with \texttt{.text}.
+to see which bits change but not to study the exact distribution. Five GPU
+regions in~\cite{zhu2026} (\texttt{.text}, global stack, system constant memory,
+function table, GPU library) need GPU memory dumps to find, so I did not measure
+them. Their paper shows they move together with constant memory.
 
 \section{Future Work}
 \begin{itemize}
