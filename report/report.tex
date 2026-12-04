@@ -23,13 +23,17 @@ Address Space Layout Randomization (ASLR) is the defense that decides whether a
 memory-safety bug becomes a working exploit. Recent work measured ASLR on
 pre-Blackwell NVIDIA GPUs and found it weak. In this project I ask a simpler
 question: for a real LLM server, does ASLR matter at all? I do three things.
-First, I study all \TODO{N} published security advisories for vLLM, a popular
-LLM inference server, and find that ASLR would only help against
-\TODO{X\%} of them. Most bugs are logic bugs (SSRF, unsafe deserialization,
-denial of service) that never touch a memory address. Second, I measure ASLR on
-an NVIDIA RTX 5070 (Blackwell) for a plain CUDA program and for vLLM. GPU
-objects get \TODO{20} bits of randomness, and once one pointer leaks, the
-rest of vLLM's layout is fully predictable (\TODO{0} bits). Third, I walk
+First, I study all 89 published security advisories for vLLM, a popular
+LLM inference server, and find that ASLR could only help against 4 of them
+(4.5\%). Most bugs are denial of service, unsafe deserialization, SSRF or
+logic bugs that never touch a memory address. Second, I measure ASLR on
+an NVIDIA RTX 5070 (Blackwell) for a plain CUDA program and for vLLM. On this
+setup (Windows with WSL2), GPU memory that a program allocates is not randomized
+at all: constant memory, the heap and every \texttt{cudaMalloc} buffer had the
+same address in all 1000 runs. The only GPU object that moved, the local stack,
+got its randomness from the CPU's ASLR. vLLM inherits this: across 30
+launches, all 170 weight tensors, the KV cache and the logits buffer were at
+the exact same addresses every time. Third, I walk
 through one real vLLM bug to show why: it uses an \emph{index}, not an
 address, so where the buffer sits in memory does not matter.
 \end{abstract}
@@ -99,7 +103,8 @@ the logits tensor that holds the next-token scores for every request.
 \section{Design}
 
 \subsection{Part A: vLLM advisory study}
-I downloaded every published vLLM advisory from the GitHub Advisory Database
+I downloaded every vLLM advisory in the GitHub Advisory Database (96
+advisories from September 2024 to October 2026; 89 after removing duplicates)
 and answered four questions for each one:
 \begin{enumerate}
 \item What kind of bug is it? (SSRF, deserialization, DoS, memory safety, \dots)
@@ -117,11 +122,11 @@ I wrote two probes and ran each one many times, as a fresh process each time:
 each memory object measured in~\cite{zhu2026} that a normal program can see:
 GPU local stack, heap and user constant memory, plus CPU-side objects. I also add
 \texttt{cudaMalloc} buffers, which~\cite{zhu2026} did not measure but which
-are exactly what PyTorch and vLLM use. I ran it \TODO{1000} times with CPU
-ASLR on and \TODO{1000} times with it off.
+are exactly what PyTorch and vLLM use. I ran it 1000 times with CPU
+ASLR on and 1000 times with it off (using \texttt{setarch -R}).
 \item \textbf{vLLM probe.} Starts vLLM with a small model
 (Qwen2.5-0.5B), and records the address of every weight tensor, the KV cache,
-and the logits tensor. I ran it \TODO{30} times.
+and the logits tensor. I ran it 30 times.
 \end{itemize}
 For each object I compute $H_{abs}$, the range of bits that changed, and
 $H_{corr}$ against one ``leaked'' pointer (GPU constant memory for the CUDA
@@ -129,9 +134,9 @@ probe, the first weight tensor for vLLM). I could not use GPU \texttt{.text}:
 on NVIDIA GPUs a device function pointer is only an offset inside the code
 segment (for example 496), not its real address.
 
-\textbf{Setup.} RTX 5070 (Blackwell), Windows 11 with WSL2 running
-\TODO{Ubuntu 24.04}, NVIDIA driver \TODO{version}, CUDA \TODO{12.8},
-vLLM \TODO{version}. Unlike~\cite{zhu2026}, which used native Linux, GPU memory
+\textbf{Setup.} RTX 5070 (Blackwell, 12 GB), Windows 11 with WSL2 running
+Ubuntu 24.04.5 (kernel 6.18), NVIDIA driver 610.88, CUDA 13.3,
+vLLM 0.34.0. Unlike~\cite{zhu2026}, which used native Linux, GPU memory
 here is managed by the Windows driver through WSL2. Differences from their
 numbers could come from Blackwell or from Windows.
 
@@ -145,30 +150,55 @@ logits tensor, and use the Part B data to show where its write lands.
 
 \begin{table}[t]
 \centering
-\caption{vLLM advisories by bug type.}
+\caption{The 89 unique vLLM advisories by bug type. ``ASLR relevant'' means
+exploiting the bug needs a real memory address.}
 \label{tab:cves}
 \begin{tabular}{lrr}
 \toprule
 Bug type & Count & ASLR relevant \\
 \midrule
-Denial of service & \TODO{} & \TODO{} \\
-Deserialization / RCE & \TODO{} & \TODO{} \\
-SSRF & \TODO{} & \TODO{} \\
-Memory safety (index) & \TODO{} & \TODO{} \\
-Other & \TODO{} & \TODO{} \\
+Denial of service & 40 & 0 \\
+Unsafe deserialization (pickle) & 10 & 0 \\
+Logic / auth & 10 & 0 \\
+Untrusted code loading & 8 & 0 \\
+Info leak / side channel & 8 & 0 \\
+Memory safety & 8 & 4 \\
+SSRF & 5 & 0 \\
 \midrule
-\textbf{Total} & \TODO{N} & \TODO{X} \\
+\textbf{Total} & \textbf{89} & \textbf{4 (4.5\%)} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:cves} shows the \TODO{N} advisories. Only \TODO{X} (\TODO{\%})
-need a real address, so for the rest ASLR gives no protection at all. Two
-examples: CVE-2026-24779 is an SSRF bug where the attacker just sends a URL, and
-GHSA-25q3-v2hm-8vpf crashes the engine with a negative token id. Even the
-memory-safety bugs in vLLM are mostly bad \emph{indexes} into GPU tensors, not
-pointer overwrites. \TODO{Add 1--2 sentences on the trend over time from
-figures/cves\_by\_class.png.}
+Table~\ref{tab:cves} shows the results. Only 4 of 89 advisories (4.5\%)
+need a real memory address, so for the other 85 ASLR gives no protection at
+all. Denial of service is by far the biggest group (40). The remote code
+execution bugs come from unsafe deserialization (\texttt{pickle},
+\texttt{torch.load}) or from loading untrusted model code, and none of them
+need an address. For example, CVE-2026-24779 is an SSRF bug where the attacker
+only sends a URL.
+
+Even most memory-safety bugs do not care about ASLR. Three of the eight are on
+the GPU, and all three are bad \emph{indexes} or sizes, not pointers. For
+example, CVE-2026-115916 sends an out-of-vocabulary token id that crashes the
+engine with a CUDA assertion. The 4 ASLR-relevant advisories are really two
+bugs: an out-of-bounds write when loading user-supplied tensors
+(CVE-2025-62164, plus a follow-up fix and a fix bypass) and a heap overflow in
+video decoding (CVE-2026-22778). Notably, CVE-2026-22778 was reported together
+with a leak of heap addresses in error messages, and a later advisory
+(CVE-2026-54236) found the same kind of address leak again. So even in the one
+case where ASLR mattered, the attacker had a way around it.
+
+The number of advisories is also growing fast: 2 in 2024, 30 in 2025 and 57 in
+2026 so far.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{cves_by_class.png}
+\caption{vLLM advisories by bug type. Red: the exploit needs a real address,
+so ASLR could matter.}
+\label{fig:cves}
+\end{figure}
 
 \subsection{Part B: ASLR on Blackwell}
 
@@ -176,7 +206,8 @@ figures/cves\_by\_class.png.}
 \centering
 \caption{Absolute entropy ($H_{abs}$), changed bits and correlation entropy
 ($H_{corr}$, vs.\ GPU constant memory) on the RTX 5070, next to the Ada
-results of~\cite{zhu2026}. Format follows their Table 3.}
+results of~\cite{zhu2026}. 1000 runs with CPU ASLR on. Format follows
+their Table 3.}
 \label{tab:entropy}
 \resizebox{\columnwidth}{!}{
 \begin{tabular}{llrlrl}
@@ -184,48 +215,73 @@ results of~\cite{zhu2026}. Format follows their Table 3.}
 & Memory object & $H_{abs}$ & Changed bits & $H_{corr}$ & Ada~\cite{zhu2026} \\
 \midrule
 \multirow{4}{*}{GPU}
-& local stack & \TODO{} & \TODO{} & \TODO{} & 19 [26,44] \\
-& heap & \TODO{} & \TODO{} & \TODO{} & 0 None \\
-& user-declared constant & \TODO{} & \TODO{} & 0 & 20 [25,44] \\
-& cudaMalloc (new) & \TODO{} & \TODO{} & \TODO{} & -- \\
+& local stack & 20 & [24,44] & 21 & 19 [26,44] \\
+& heap & 0 & None & 0 & 0 None \\
+& user-declared constant & 0 & None & 0 & 20 [25,44] \\
+& cudaMalloc (new) & 0 & None & 0 & -- \\
 \midrule
 \multirow{4}{*}{CPU}
-& stack & \TODO{} & \TODO{} & \TODO{} & 30 [4,33] \\
-& heap (16B) & \TODO{} & \TODO{} & \TODO{} & 41 [6,45] \\
-& glibc (system) & \TODO{} & \TODO{} & \TODO{} & 24 [21,44] \\
-& .text (main) & \TODO{} & \TODO{} & \TODO{} & 34 [12,45] \\
+& stack & 30 & [4,33] & 32 & 30 [4,33] \\
+& heap (16B) & 34 & [12,45] & 34 & 41 [6,45] \\
+& glibc (system) & 23 & [21,43] & 24 & 24 [21,44] \\
+& .text (main) & 34 & [12,45] & 34 & 34 [12,45] \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
-\textbf{Plain CUDA.} Table~\ref{tab:entropy} shows the results.
-\TODO{Fill in, e.g.: Like Ada, most Blackwell GPU objects have N bits of
-entropy in bits [a, b], and the GPU heap is / is not randomized.}
-\texttt{cudaMalloc} buffers have $H_{corr}=$\TODO{} relative to
-constant memory, so \TODO{they move together / independently}.
+\textbf{Plain CUDA.} Table~\ref{tab:entropy} shows the results. The CPU side
+looks almost the same as in~\cite{zhu2026}: the stack has 30 bits in both,
+\texttt{.text} 34 in both, and glibc 23 vs.\ 24. This is a good sign that my
+tool measures the same thing as theirs.
+
+The GPU side is very different. Constant memory, the heap and all three
+\texttt{cudaMalloc} buffers (256\,B, 2\,MB and 1\,GB) had the exact same
+address in all 1000 runs, so they have 0 bits of entropy. On Ada,
+\cite{zhu2026} found 20 bits for constant memory. This means an attacker does
+not even need a leak here: every GPU buffer is at the same address every time
+the program starts.
+
+The only GPU object that moved is the local stack, with 20 bits. When I turned
+CPU ASLR off, it stopped moving too, and every object in the table dropped to 0
+bits. Its address (around \texttt{0x7d59...}) is also in the same range as the
+CPU's shared libraries. So the local stack's randomness is borrowed from the
+CPU's ASLR. The GPU side adds none of its own.
+
+I cannot say for sure whether this comes from Blackwell, from the newer driver,
+or from WSL2, where GPU memory is managed by the Windows driver. With one
+machine, these three cannot be separated.
 
 \begin{table}[t]
 \centering
-\caption{vLLM layout over \TODO{30} launches. $H_{corr}$ is measured against
+\caption{vLLM layout over 30 launches. $H_{corr}$ is measured against
 the first weight tensor.}
 \label{tab:vllm}
 \begin{tabular}{lrlr}
 \toprule
 Region & $H_{abs}$ & Changed bits & $H_{corr}$ \\
 \midrule
-Weights (\TODO{n} tensors) & \TODO{} & \TODO{} & \TODO{} \\
-KV cache & \TODO{} & \TODO{} & \TODO{} \\
-Logits & \TODO{} & \TODO{} & \TODO{} \\
+Weights (170 tensors) & 0 & None & 0 \\
+KV cache (24 tensors) & 0 & None & 0 \\
+Logits & 0 & None & 0 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{vLLM.} Table~\ref{tab:vllm} is the main result. Each region still
-moves between launches (\TODO{N} bits), but the distance between them
-\TODO{never changes}. So if an attacker leaks the address of any one weight
-tensor, they know the address of \TODO{every} weight, the KV cache and the
-logits. In vLLM, ASLR is effectively one secret number, and one leak is enough
-to remove it.
+\textbf{vLLM.} Table~\ref{tab:vllm} shows that vLLM inherits the plain CUDA
+result. In all 30 launches, every one of the 170 weight tensors, the 24 KV
+cache tensors and the logits buffer had the exact same address. The weights
+always start at \texttt{0x706000000}, and the KV cache always starts at
+\texttt{0xb00000000}, with its 24 layers laid out back to back, 234\,MB
+apart. An attacker who runs the same vLLM version and model on the same kind
+of setup can simply read these addresses off their own machine.
+
+On this setup, vLLM does not make ASLR \emph{worse}, since there is no
+randomness left to lose. What vLLM adds is $H_{corr}=0$: its internal layout
+is completely fixed. This does not depend on the base address. It comes from
+how vLLM and PyTorch allocate memory. So even on a machine where GPU ASLR does
+move the base (20 bits on Ada in~\cite{zhu2026}), vLLM's whole layout should
+still collapse to a single secret, and one leaked pointer would reveal
+everything. \TODO{Optional: add lab RTX 4080 (native Linux) results here.}
 
 \subsection{Part C: an index ignores ASLR}
 CVE-2026-93989 is in vLLM's \texttt{bad\_words} option. vLLM does not check that
@@ -235,13 +291,17 @@ $r \cdot V + t$. If $t \ge V$, the write spills into the next request's row.
 For example, with $V=151{,}936$, token $V+5$ of request 0 lands on token 5 of
 request 1. The target depends only on $r$, $t$ and $V$, never on where the
 buffer starts, so ASLR does nothing here. Table~\ref{tab:vllm} adds that the
-logits buffer itself sits at a fixed offset from the weights
-($H_{corr}=$\TODO{}), so even a write past the end of the buffer would hit a
-predictable target.
+logits buffer itself always sits at the same address
+(\texttt{0x758500000}, about 1.1\,GB after the embedding weights), so even a
+write past the end of the buffer would hit a predictable target. The same is
+true for the out-of-vocabulary token bug (CVE-2026-115916) from Part A: it is
+also an index into a GPU tensor.
 
 \section{Limitations}
-I only measured one GPU, under WSL2 instead of native Linux. I ran
-\TODO{1000} launches, fewer than the 100,000 in~\cite{zhu2026}, which is enough
+I only measured one GPU, under WSL2 instead of native Linux. The CVE
+labels are my own reading of each advisory, and the GitHub database may miss
+a few very recent advisories. I ran
+1000 launches, fewer than the 100,000 in~\cite{zhu2026}, which is enough
 to see which bits change but not to study the exact distribution. Five GPU
 regions in~\cite{zhu2026} (\texttt{.text}, global stack, system constant memory,
 function table, GPU library) need GPU memory dumps to find, so I did not measure
