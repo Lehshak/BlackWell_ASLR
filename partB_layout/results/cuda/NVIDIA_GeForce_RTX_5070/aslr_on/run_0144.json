@@ -1,0 +1,16 @@
+{"gpu": "NVIDIA GeForce RTX 5070", "cc": "12.0", "addrs": {
+"GPU user-declared constant": 31304187904,
+"GPU local stack": 129488046259168,
+"GPU heap": 30117198112,
+"GPU cudaMalloc 256B": 30226251776,
+"GPU cudaMalloc 2MB": 30228348928,
+"GPU cudaMalloc 1GB": 30230446080,
+"CPU env variables": 140729598573500,
+"CPU stack": 140729598562404,
+"CPU global variables": 95281861025808,
+"CPU shared memory": 129496806268928,
+"CPU heap (16B size)": 95282856229200,
+"CPU CUDA library": 129496804994656,
+"CPU glibc (system)": 129496798037840,
+"CPU .text (main)": 95281860291168
+}}
