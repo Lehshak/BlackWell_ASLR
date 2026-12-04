@@ -30,7 +30,10 @@ def collect(worker):  # runs inside the vLLM worker (same process)
     return addrs
 
 
-llm = LLM(model=MODEL, gpu_memory_utilization=0.6, max_model_len=2048, seed=0)
+# GPU_UTIL: fraction of GPU memory vLLM may take (lower it on a shared lab GPU).
+# EAGER=1: skip torch.compile (needed when Python.h / python3-dev is missing).
+llm = LLM(model=MODEL, gpu_memory_utilization=float(os.environ.get("GPU_UTIL", "0.6")),
+          max_model_len=2048, seed=0, enforce_eager=os.environ.get("EAGER") == "1")
 addrs = llm.collective_rpc(collect)[0]
 llm.generate(["Hello, my name is"], SamplingParams(max_tokens=4, temperature=0))
 if logits:
